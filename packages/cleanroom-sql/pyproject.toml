@@ -22,9 +22,9 @@ classifiers = [
 ]
 # Library deps (ADR 0009, amended by ADR 0010), pinned exactly so an install reproduces the tested environment.
 dependencies = [
-    "sqlglot==30.24.0",
+    "sqlglot==30.35.0",
     "opendp==0.16.0",
-    "pyyaml==6.0.3",      # policy files (ADR 0010)
+    "pyyaml==6.0.4",      # policy files (ADR 0010)
     "jsonschema==4.26.0",
 ]
 
@@ -36,11 +36,11 @@ Changelog = "https://github.com/fprivitera/opencleanroom/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 # The synthetic taxi dataset inside the library imports duckdb.
-duckdb = ["duckdb==2.0.0"]
+duckdb = ["duckdb==2.0.1"]
 test = [
-    "pytest==9.1.1",
-    "hypothesis==6.170.5",
-    "ruff==0.17.2",
+    "pytest==9.2.0",
+    "hypothesis==6.170.23",
+    "ruff==0.17.6",
     "cleanroom-sql[duckdb]",
 ]
 
