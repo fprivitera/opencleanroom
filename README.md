@@ -4,7 +4,7 @@ Rewrites an analytic SQL query into one with finite sensitivity, runs it on Duck
 
 **Status: pre-release.** No independent audit yet. A differentially private result with a documented ε is evidence for an anonymity assessment under the GDPR or another law, not a conclusion: that assessment covers the whole deployment. Known limits and how to report a vulnerability: [`SECURITY.md`](SECURITY.md).
 
-Vocabulary is in [`GLOSSARY.md`](GLOSSARY.md); design decisions are in [`docs/adr/`](docs/adr/).
+Vocabulary is in [`GLOSSARY.md`](GLOSSARY.md); design decisions are in [`docs/adr/`](docs/adr/). How it relates to Databricks Clean Rooms: [`docs/comparison-databricks-clean-rooms.md`](docs/comparison-databricks-clean-rooms.md).
 
 ## Layout
 
@@ -21,6 +21,7 @@ Vocabulary is in [`GLOSSARY.md`](GLOSSARY.md); design decisions are in [`docs/ad
 | `packages/opencleanroom/examples/chicago/` | Chicago Taxi Trips: a loader from the City of Chicago open-data portal, a quickstart, and the measured error. |
 | `packages/cleanroom-sql/cleanroom_sql/taxi.py` | Synthetic NYC taxi dataset in the shape of the 2013 TLC release: public `taxi_zones`, `drivers`, `trips`. |
 | `packages/opencleanroom/opencleanroom/api.py`, `mcp.py` | HTTP JSON API and MCP server over the `Runtime`: every request under a key's policy, on the shared ledger. |
+| `packages/opencleanroom/opencleanroom/web/` | The workbench: a static page served by `opencleanroom serve` at `/`. Schema browser, free plan of a query, noisy results with their intervals. |
 | `packages/opencleanroom/opencleanroom/backends.py`, `materialize.py` | DuckDB and Spark Connect backends, each behind a select-only guard and a query timeout; materialized tables on Spark. |
 | `scripts/spark-connect.sh`, `packages/opencleanroom/examples/spark-compose/` | A Spark Connect server in Docker for tests, and a quickstart on Spark. |
 | `packages/cleanroom-sql/demo.py` | Two queries with joins, then budget exhaustion. |
@@ -52,6 +53,7 @@ opencleanroom backend add duckdb-dev --duckdb taxi.duckdb
 opencleanroom policy apply packages/cleanroom-sql/examples/taxi.yaml
 KEY=$(opencleanroom consumer create nyc_taxi analytics-team)
 opencleanroom query --key "$KEY" "SELECT COUNT(*) FROM trips" --epsilon 0.1
+opencleanroom serve          # HTTP API, and the workbench at http://127.0.0.1:8000/ (paste the key)
 opencleanroom console        # Streamlit: admin and consumer sections (needs opencleanroom[ui])
 ```
 
@@ -150,17 +152,26 @@ Both endpoints run over the catalog: a consumer key selects the policy, the ledg
 opencleanroom serve --port 8000 --rate 60/60        # HTTP JSON API
 curl -s -H "Authorization: Bearer $KEY" -H "Idempotency-Key: q1" \
      -d '{"sql": "SELECT COUNT(*) FROM trips", "epsilon": 0.1}' http://127.0.0.1:8000/v1/query
+curl -s -H "Authorization: Bearer $KEY" \
+     -d '{"sql": "SELECT COUNT(*) FROM trips", "epsilon": 0.1}' http://127.0.0.1:8000/v1/explain   # free: the plan, nothing runs
 curl -s -H "Authorization: Bearer $KEY" http://127.0.0.1:8000/v1/schema   # free
 curl -s -H "Authorization: Bearer $KEY" http://127.0.0.1:8000/v1/budget   # free
 ```
 
 Errors are `{"error": <code>, "message": <fixed text>}`: `invalid_key` 401, `unsupported_query` / `policy_violation` / `bad_request` 400, `budget_exhausted` / `rate_limited` 429, `in_progress` 409, `query_failed` 502, `internal` 500. No backend text ever reaches the client. The same `Idempotency-Key` replays a finished query without spending.
 
+`/v1/explain` returns what `/v1/query` would do without doing it: the rewritten SQL, each measurement with its sensitivity, ε share and 95% CI half-width, and the layout of the result columns. It is computed from the SQL and the policy only (`Session.explain`): no backend read, no ε, no ledger row. Because no data is involved, its `unsupported_query` and `policy_violation` errors add a `detail` field with the reason.
+
+### Workbench
+
+`opencleanroom serve` also serves a workbench at `/` for consumers: paste a key, browse the schema your policy grants, see the plan of a query as you type, run it, and read each value with its noise interval (values smaller than their interval are greyed; a grouped result is drawn with the interval as a whisker). The page is three static files with no dependency and a strict Content-Security-Policy; it calls the endpoints above with the key, which stays in the tab's memory. The live plan draws on the key's rate limit. `--no-ui` serves the API alone. Admin tasks stay in the CLI and the Streamlit console.
+
 | MCP tool | Returns | Spends budget |
 |---|---|---|
 | `describe_schema` | Tables and columns your policy lets you read, with clamping bounds | no |
 | `public_query(sql)` | Rows of public tables only, capped (keysets, lookups) | no |
 | `dp_query(sql, epsilon, request_id?)` | Noisy rows, rewritten SQL, sensitivities, 95% CI, remaining budget; GROUP BY keys come from the policy's keysets | yes |
+| `explain_query(sql, epsilon)` | The plan of `dp_query`: rewritten SQL, sensitivities, 95% CI per measurement | no |
 | `budget()` | Remaining epsilon | no |
 
 ```bash

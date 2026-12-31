@@ -71,6 +71,21 @@ class Result:
     request_id: str | None = None  # set by a platform runtime; a replay returns the same id
 
 
+@dataclass(frozen=True)
+class Plan:
+    """What a query would cost and how noisy it would be: computed from the SQL and the policy only, never from data."""
+
+    rewritten_sql: str
+    epsilon: float
+    epsilon_per_measurement: float
+    measurements: tuple[str, ...]  # "count(*)", "sum(fare_amount)"; an AVG is its SUM then its COUNT
+    sensitivities: tuple[int, ...]  # L1, one per measurement
+    ci95_halfwidth: tuple[float, ...]  # one per measurement
+    tables: tuple[str, ...]
+    group_by: tuple[str, ...]  # "table.column" of each GROUP BY item
+    columns: tuple[tuple[str, str, float | None], ...]  # result row layout: (name, "key" | aggregate kind, 95% CI half-width)
+
+
 @dataclass
 class Session:
     con: object  # DB-API-like connection with .execute(sql).fetchall()
@@ -167,6 +182,36 @@ class Session:
             epsilon_per_measurement=eps_each,
             sensitivities=tuple(m.sensitivity for m in measurements),
             ci95_halfwidth=tuple(m.sensitivity / eps_each * math.log(20) for m in measurements),
+        )
+
+    def explain(self, sql: str, epsilon: float) -> Plan:
+        """The plan of `query(sql, epsilon)` without running it: no backend read, no budget.
+
+        Every input is the consumer's SQL or the policy, so the answer says nothing about the data. The same
+        refusals as `query` apply (`UnsupportedQuery`, `PolicyViolation`), except the checks that need the backend
+        or the ledger: a `from:` keyset is not read and the remaining budget is not compared.
+        """
+        if not isinstance(epsilon, (int, float)) or isinstance(epsilon, bool) or not math.isfinite(epsilon) or epsilon <= 0:
+            raise ValueError("epsilon must be a finite positive number")
+        rq = Rewriter(self.schema, self.k, self.dialect, self.materialized).rewrite(sql)
+        if self.policy is not None:
+            self._check_policy(rq, epsilon, None)
+        measurements = rq.measurements
+        eps_each = epsilon / len(measurements)
+        if max(m.sensitivity for m in measurements) / eps_each > MAX_LAPLACE_SCALE:
+            raise ValueError("epsilon too small for this query: the noise scale would overflow")
+        columns: dict[int, tuple[str, str, float | None]] = {
+            pos: (f"{t}.{c}", "key", None) for pos, (t, c) in zip(rq.key_positions, rq.group_columns)}
+        for a in rq.aggregates:  # an AVG is a ratio of two noisy values: no interval is reported for it
+            ci = None if a.kind == "avg" else a.sensitivity / eps_each * math.log(20)
+            columns[a.position] = (f"{a.kind}({a.column or '*'})", a.kind, ci)
+        return Plan(
+            columns=tuple(columns[i] for i in sorted(columns)),
+            rewritten_sql=rq.sql, epsilon=epsilon, epsilon_per_measurement=eps_each,
+            measurements=tuple(f"{m.kind}({m.column or '*'})" for m in measurements),
+            sensitivities=tuple(m.sensitivity for m in measurements),
+            ci95_halfwidth=tuple(m.sensitivity / eps_each * math.log(20) for m in measurements),
+            tables=rq.tables, group_by=tuple(f"{t}.{c}" for t, c in rq.group_columns),
         )
 
     # -- metadata, from the policy, no budget --------------------------------

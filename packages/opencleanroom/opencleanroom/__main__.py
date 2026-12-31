@@ -272,7 +272,7 @@ def cmd_serve(a):
     import uvicorn
 
     from .api import create_app
-    uvicorn.run(create_app(a.catalog, rate=a.rate), host=a.host, port=a.port)
+    uvicorn.run(create_app(a.catalog, rate=a.rate, ui=not a.no_ui), host=a.host, port=a.port)
 
 
 def cmd_mcp(a):
@@ -382,7 +382,8 @@ def build_parser() -> argparse.ArgumentParser:
     lr.add_argument("--reason", required=True)
     lr.set_defaults(fn=cmd_ledger_release)
 
-    serve = sub.add_parser("serve", help="start the HTTP JSON API (uvicorn)")
+    serve = sub.add_parser("serve", help="start the HTTP JSON API and the workbench page (uvicorn)")
+    serve.add_argument("--no-ui", action="store_true", help="serve the API only, without the workbench page at /")
     serve.add_argument("--host", default="127.0.0.1")
     serve.add_argument("--port", type=int, default=8000)
     serve.add_argument("--rate", default="60/60", help="requests per seconds per key, e.g. 60/60; unknown keys share one bucket")

@@ -19,6 +19,8 @@ Anything that lets a consumer learn more about a privacy unit than the noisy res
 - an oracle: error text, a released reservation, a result shape that depends on private data;
 - SQL that reaches the backend outside the rewriter's allow-list;
 - authentication of API keys on the CLI, the HTTP API and the MCP server;
+- the workbench page: script injection through a server value, or a key that leaves the tab;
+- `/v1/explain` answering with anything that depends on the data;
 - a vulnerability in a dependency that reaches one of the paths above.
 
 ## Known limits
@@ -36,7 +38,7 @@ Every library imported by a process that runs the executor is trusted with raw d
 
 - the library, `cleanroom-sql`: `sqlglot`, `opendp`, `pyyaml`, `jsonschema` and their dependencies;
 - the `opencleanroom` CLI: also `duckdb`; a Spark backend adds the Spark Connect client with pandas, PyArrow and gRPC;
-- `opencleanroom serve`: also `starlette` and `uvicorn`;
+- `opencleanroom serve`: also `starlette` and `uvicorn`; the workbench page it serves loads no third-party code;
 - `opencleanroom mcp`: also `fastmcp` and its dependencies (`mcp`, `pydantic`, `authlib`, `httpx` and others);
 - `opencleanroom console`: also Streamlit and its dependencies, in the same process as the executor.
 

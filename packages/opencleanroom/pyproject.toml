@@ -48,5 +48,8 @@ opencleanroom = "opencleanroom.__main__:main"
 [tool.setuptools]
 packages = ["opencleanroom"]
 
+[tool.setuptools.package-data]
+opencleanroom = ["web/*"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]

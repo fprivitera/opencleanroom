@@ -133,3 +133,13 @@ def test_argument_limits_and_rate_limit(env, monkeypatch):
     call(server, "budget")
     with pytest.raises(ToolError, match="^rate_limited$"):
         call(server, "budget")
+
+
+def test_explain_query_is_free(env, monkeypatch):
+    monkeypatch.setenv("OPENCLEANROOM_KEY", catalog.create_consumer(env, "nyc_taxi", "analytics-team"))
+    server = create_server(env, key_from_env=True)
+    plan = call(server, "explain_query", sql="SELECT COUNT(*) FROM trips", epsilon=0.2)
+    assert plan["sensitivities"] == [50] and plan["measurements"] == ["count(*)"] and "ROW_NUMBER" in plan["rewritten_sql"]
+    assert call(server, "budget")["remaining"] == pytest.approx(5.0)
+    with pytest.raises(ToolError, match="^unsupported_query$"):
+        call(server, "explain_query", sql="SELECT MAX(fare_amount) FROM trips", epsilon=0.2)

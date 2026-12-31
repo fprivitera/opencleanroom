@@ -254,3 +254,62 @@ def test_remaining_does_not_show_other_consumers_spend(env, client):
     before = client.get("/v1/budget", headers=_auth(a)).json()["remaining"]
     assert client.post("/v1/query", json={"sql": "SELECT COUNT(*) FROM trips", "epsilon": 0.1}, headers=_auth(b)).status_code == 200
     assert client.get("/v1/budget", headers=_auth(a)).json()["remaining"] == before
+
+
+# -- explain and the workbench page -------------------------------------------
+
+def test_explain_costs_nothing_and_leaves_no_ledger_row(env, client):
+    key = catalog.create_consumer(env, "nyc_taxi", "analytics-team")
+    r = client.post("/v1/explain", json={"sql": "SELECT COUNT(*), AVG(fare_amount) FROM trips", "epsilon": 0.3}, headers=_auth(key))
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["measurements"] == ["count(*)", "sum(fare_amount)", "count(fare_amount)"] and body["sensitivities"] == [50, 1000000, 50]
+    assert [c["role"] for c in body["columns"]] == ["count", "avg"] and body["columns"][1]["ci95_halfwidth"] is None
+    assert body["remaining"] == 1.0 and "ROW_NUMBER" in body["rewritten_sql"]
+    assert client.get("/v1/budget", headers=_auth(key)).json()["remaining"] == 1.0 and _audit_rows(env) == []
+
+
+def test_explain_agrees_with_the_query(env, client):
+    key = catalog.create_consumer(env, "nyc_taxi", "analytics-team")
+    body = {"sql": "SELECT COUNT(*), SUM(fare_amount) FROM trips", "epsilon": 0.2}
+    plan, res = (client.post(path, json=body, headers=_auth(key)).json() for path in ("/v1/explain", "/v1/query"))
+    for field in ("rewritten_sql", "sensitivities", "ci95_halfwidth", "epsilon_per_measurement"):
+        assert plan[field] == res[field]
+
+
+def test_explain_refusal_says_why(env, client):
+    key = catalog.create_consumer(env, "nyc_taxi", "analytics-team")
+    r = client.post("/v1/explain", json={"sql": "SELECT MAX(fare_amount) FROM trips", "epsilon": 0.1}, headers=_auth(key))
+    assert r.status_code == 400 and r.json()["error"] == "unsupported_query" and "Max" in r.json()["detail"]
+    r = client.post("/v1/explain", json={"sql": "SELECT COUNT(*) FROM trips", "epsilon": 0.9}, headers=_auth(key))
+    assert r.status_code == 400 and r.json()["error"] == "policy_violation" and "max_epsilon_per_query" in r.json()["detail"]
+    # /v1/query keeps its fixed text: only the path that never reads the backend explains itself
+    r = client.post("/v1/query", json={"sql": "SELECT MAX(fare_amount) FROM trips", "epsilon": 0.1}, headers=_auth(key))
+    assert r.status_code == 400 and "detail" not in r.json()
+
+
+def test_explain_needs_a_key_and_an_epsilon(env, client):
+    assert client.post("/v1/explain", json={"sql": "SELECT COUNT(*) FROM trips", "epsilon": 0.1}, headers=_auth("ocr_nope")).status_code == 401
+    key = catalog.create_consumer(env, "nyc_taxi", "analytics-team")
+    r = client.post("/v1/explain", json={"sql": "SELECT COUNT(*) FROM trips"}, headers=_auth(key))
+    assert r.status_code == 400 and r.json() == {"error": "bad_request", "message": "the request body is not valid"}
+
+
+def test_workbench_is_served_without_a_key_under_a_strict_csp(client):
+    for path, kind in (("/", "text/html"), ("/ui/app.js", "text/javascript"), ("/ui/app.css", "text/css")):
+        r = client.get(path)
+        assert r.status_code == 200 and r.headers["content-type"].startswith(kind)
+        csp = r.headers["content-security-policy"]
+        assert "default-src 'none'" in csp and "script-src 'self'" in csp and "frame-ancestors 'none'" in csp and "unsafe" not in csp
+        assert r.headers["x-content-type-options"] == "nosniff"
+    page = client.get("/").text
+    # The CSP would block them silently: no inline script, no inline style, nothing from another origin.
+    assert "<script>" not in page and "style=" not in page and "<style" not in page and "http://" not in page and "https://" not in page
+    script = client.get("/ui/app.js").text
+    assert "innerHTML" not in script and "localStorage" not in script and "sessionStorage" not in script  # server text as text; the key in memory
+
+
+def test_no_ui_serves_the_api_only(env):
+    api_only = TestClient(create_app(env, ui=False), raise_server_exceptions=False)
+    assert api_only.get("/").status_code == 404 and api_only.get("/ui/app.js").status_code == 404
+    assert api_only.get("/healthz").status_code == 200

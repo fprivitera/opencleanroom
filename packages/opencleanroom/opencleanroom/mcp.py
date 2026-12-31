@@ -89,6 +89,18 @@ def create_server(catalog_path: str | os.PathLike, key_from_env: bool = False, r
         return guarded(run)
 
     @mcp.tool
+    def explain_query(sql: str, epsilon: Annotated[float, Field(strict=True)]) -> dict[str, Any]:
+        """What dp_query would do, without running it: rewritten SQL, sensitivities and the 95% CI half-width of each measurement; free."""
+        def run(k):
+            plan = runtime.explain(k, sql, epsilon)
+            return {
+                "rewritten_sql": plan.rewritten_sql, "epsilon_per_measurement": plan.epsilon_per_measurement,
+                "measurements": list(plan.measurements), "sensitivities": list(plan.sensitivities),
+                "ci95_halfwidth": list(plan.ci95_halfwidth), "group_by": list(plan.group_by),
+            }
+        return guarded(run)
+
+    @mcp.tool
     def budget() -> dict[str, Any]:
         """Your remaining epsilon; free."""
         return guarded(lambda k: {"remaining": float(runtime.remaining_for_key(k))})

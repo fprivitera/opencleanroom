@@ -1,0 +1,97 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenCleanroom workbench</title>
+<link rel="stylesheet" href="/ui/app.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="mark" aria-hidden="true"></span>OpenCleanroom <span class="muted">workbench</span></div>
+  <div class="budget" id="budget" hidden>
+    <span class="muted">ε remaining</span>
+    <strong id="budget-value">–</strong>
+    <div class="meter" role="img" aria-label="Remaining budget"><div id="budget-bar"></div></div>
+    <button id="disconnect" class="ghost" type="button">Disconnect</button>
+  </div>
+</header>
+
+<main>
+  <section id="connect" class="card narrow">
+    <h1>Query private data, get noisy answers</h1>
+    <p class="muted">Every answer carries calibrated noise and spends part of a privacy budget (ε). The plan of a query (cost,
+      expected error, the SQL that really runs) is shown before you spend anything.</p>
+    <form id="connect-form">
+      <label for="key">API key</label>
+      <div class="row">
+        <input id="key" type="password" autocomplete="off" spellcheck="false" placeholder="ocr_…" required>
+        <button type="submit" class="primary">Connect</button>
+      </div>
+      <p class="muted small">The key stays in this tab's memory: it is not stored and is sent only to this server.</p>
+      <p id="connect-error" class="error" role="alert" hidden></p>
+    </form>
+  </section>
+
+  <div id="app" class="grid" hidden>
+    <aside>
+      <section class="card">
+        <h2>Schema</h2>
+        <p class="muted small">Click a name to insert it in the query.</p>
+        <div id="schema"></div>
+      </section>
+      <section class="card">
+        <h2>Examples</h2>
+        <div id="examples" class="chips"></div>
+      </section>
+      <section class="card">
+        <h2>This session</h2>
+        <ol id="history" class="history"></ol>
+        <p id="history-empty" class="muted small">No queries yet.</p>
+      </section>
+    </aside>
+
+    <div class="work">
+      <section class="card">
+        <label for="sql" class="h2">Query</label>
+        <textarea id="sql" rows="5" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+        <div class="controls">
+          <label for="eps">ε for this query</label>
+          <input id="eps" type="number" min="0.001" step="0.01" value="0.1">
+          <input id="eps-range" type="range" min="0.01" max="1" step="0.01" value="0.1" aria-label="ε for this query">
+          <span class="spacer"></span>
+          <button id="preview" type="button">Preview <span class="muted">free</span></button>
+          <button id="run" type="button" class="primary">Run</button>
+        </div>
+        <p class="muted small">Supported: <code>COUNT</code>, <code>SUM</code>, <code>AVG</code>, <code>WHERE</code>, <code>GROUP BY</code>
+          on columns with a declared keyset, inner joins on declared keys. <code>SHOW TABLES</code> and <code>DESCRIBE t</code> are free.
+          <kbd>Ctrl</kbd>+<kbd>Enter</kbd> runs.</p>
+      </section>
+
+      <section id="plan" class="card" hidden>
+        <h2>Plan <span class="tag ok">nothing spent</span></h2>
+        <p id="plan-summary"></p>
+        <table id="plan-table"></table>
+        <details><summary>SQL sent to the backend</summary><pre id="plan-sql"></pre></details>
+      </section>
+
+      <section id="refusal" class="card refusal" role="alert" hidden>
+        <h2 id="refusal-title"></h2>
+        <p id="refusal-detail"></p>
+        <p id="refusal-code" class="muted small"></p>
+      </section>
+
+      <section id="result" class="card" hidden>
+        <h2>Result <span id="result-tag" class="tag"></span>
+          <button id="csv" class="ghost right" type="button">Download CSV</button></h2>
+        <div id="chart"></div>
+        <div class="scroll"><table id="result-table"></table></div>
+        <p id="result-note" class="muted small"></p>
+      </section>
+    </div>
+  </div>
+</main>
+<script src="/ui/app.js"></script>
+</body>
+</html>

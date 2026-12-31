@@ -11,4 +11,6 @@ First public pre-release, `0.1.0a1`.
 - Control plane: SQLite catalog, CLI, hashed API keys, DuckDB backend, Streamlit console, quickstart.
 - Serving: SQLite ledger with atomic reserve and commit, HTTP JSON API, MCP server, budget epochs, `reconcile`.
 - Spark Connect backend, query timeout, materialized truncation, benchmark report.
+- `Session.explain`, `POST /v1/explain` and the MCP tool `explain_query`: the plan of a query (rewritten SQL, sensitivities, expected error) from the SQL and the policy alone, at no ε.
+- Workbench: a static page served by `opencleanroom serve` at `/` (`--no-ui` turns it off).
 - Example on real data: Chicago Taxi Trips, loaded from the City of Chicago open-data portal at run time, with `k` and clamps chosen on March 2025.

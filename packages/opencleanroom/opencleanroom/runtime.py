@@ -19,6 +19,7 @@ from typing import Any
 
 from cleanroom_sql import (
     BudgetExhaustedException,
+    Plan,
     Policy,
     PolicyViolation,
     QueryFailed,
@@ -118,6 +119,13 @@ class Runtime:
         res = dataclasses.replace(res, request_id=rid)
         view.finish("ok", None, _to_json(res), rewritten_sql=res.rewritten_sql, sensitivities=json.dumps(list(res.sensitivities)))
         return res
+
+    def explain(self, key: str, sql: str, epsilon: float) -> Plan:
+        """The plan of a query under the key's policy: rewritten SQL, sensitivities, expected noise. No backend read, no ε."""
+        dataset, consumer, policy, ledger, backend = self._bind(key)
+        session = Session.from_policy(policy, consumer, backend.session_con(), ledger=ledger,
+                                      materialized=self._materialized(dataset, policy, ledger.epoch))
+        return session.explain(sql, epsilon)
 
     def public_query(self, key: str, sql: str) -> list[tuple[Any, ...]]:
         """Rows from the dataset's public tables, through the rewriter's whitelist, capped, no ε (keysets and lookups)."""
